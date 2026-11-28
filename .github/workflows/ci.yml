@@ -342,8 +342,23 @@ jobs:
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
 
+  test:
+    needs: [test-build, test-e2e, test-e2e-ad, test-e2e-socks]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check test results
+        run: |
+          if [ "${{ needs.test-build.result }}" != "success" ] || \
+             [ "${{ needs.test-e2e.result }}" != "success" ] || \
+             [ "${{ needs.test-e2e-ad.result }}" != "success" ] || \
+             [ "${{ needs.test-e2e-socks.result }}" != "success" ]; then
+            echo "One or more test jobs failed"
+            exit 1
+          fi
+
   release:
-    needs: [version-check, test-build, test-e2e, test-e2e-ad, test-e2e-socks, build-binary, build-binary-arm64, build-binary-windows, build-deb]
+    needs: [version-check, test, build-binary, build-binary-arm64, build-binary-windows, build-deb]
     if: github.ref == 'refs/heads/master' && needs.version-check.outputs.release == 'true'
     runs-on: ubuntu-latest
     permissions:
