@@ -1,4 +1,4 @@
-.PHONY: install uninstall lint test-all test-unit test-e2e test-e2e-ad test-e2e-socks test-e2e-full test-ad-scan setup-windows test-e2e-windows test-e2e-windows-ad clean
+.PHONY: install uninstall lint test-all test-unit test-e2e test-e2e-ad test-e2e-socks test-e2e-ad-multi test-e2e-full test-ad-scan setup-windows test-e2e-windows test-e2e-windows-ad clean
 
 install:
 	pipx uninstall snaffler-ng || echo "Not installed, skipping uninstall"
@@ -26,6 +26,9 @@ test-e2e-ad:
 
 test-e2e-socks:
 	python tests/docker/run.py --socks
+
+test-e2e-ad-multi:
+	python tests/docker/run.py --ad-multi
 
 test-e2e-full:
 	python tests/docker/run.py --all

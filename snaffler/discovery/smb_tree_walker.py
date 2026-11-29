@@ -14,7 +14,7 @@ from snaffler.config.configuration import SnafflerConfiguration
 from snaffler.discovery.sccm import is_contentlib_dir, walk_contentlib
 from snaffler.discovery.tree import TreeWalker
 from snaffler.transport.smb import SMBTransport
-from snaffler.utils.connection_cache import ThreadLocalConnectionCache
+from snaffler.utils.connection_cache import ThreadLocalConnectionCache, default_max_size
 from snaffler.utils.fatal import check_fatal_os_error
 
 logger = logging.getLogger("snaffler")
@@ -30,8 +30,9 @@ class SMBTreeWalker(TreeWalker):
         self._cache = ThreadLocalConnectionCache(
             connect_fn=lambda server: self.smb_transport.connect(server),
             health_check_fn=lambda smb: smb.getServerName(),
-            disconnect_fn=lambda smb: smb.logoff(),
+            disconnect_fn=lambda smb: smb.close(),
             cache_attr="connections",
+            max_size=default_max_size(cfg.advanced.tree_threads),
         )
 
     def close(self) -> None:

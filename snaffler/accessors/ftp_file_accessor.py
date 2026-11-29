@@ -8,7 +8,7 @@ from typing import Any
 from snaffler.accessors.file_accessor import FileAccessor
 from snaffler.discovery.ftp_tree_walker import parse_ftp_url
 from snaffler.transport.ftp import FTPTransport
-from snaffler.utils.connection_cache import ThreadLocalConnectionCache
+from snaffler.utils.connection_cache import ThreadLocalConnectionCache, default_max_size
 from snaffler.utils.fatal import check_fatal_os_error
 
 logger = logging.getLogger("snaffler")
@@ -29,6 +29,7 @@ class FTPFileAccessor(FileAccessor):
             health_check_fn=lambda ftp: ftp.voidcmd("NOOP"),
             disconnect_fn=lambda ftp: ftp.quit(),
             cache_attr="ftp_cache",
+            max_size=default_max_size(cfg.advanced.file_threads),
         )
 
     def close(self) -> None:

@@ -16,6 +16,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 COMPOSE_FILE = REPO_ROOT / "tests" / "docker" / "docker-compose.yml"
+AD_MULTI_COMPOSE_FILE = REPO_ROOT / "tests" / "docker" / "docker-compose.ad-multi.yml"
 
 SUITES = {
     "base": {
@@ -34,11 +35,20 @@ SUITES = {
         "profiles": ["socks-ad"],
         "runner": "socks-ad-runner",
     },
+    "ad-multi": {
+        "profiles": ["ad-multi"],
+        "runner": "ad-multi-runner",
+        "extra_compose": ["-f", str(AD_MULTI_COMPOSE_FILE)],
+    },
 }
 
 
-def compose(*args: str) -> list[str]:
-    return ["docker", "compose", "-f", str(COMPOSE_FILE), *args]
+def compose(*args: str, extra_compose: list[str] | None = None) -> list[str]:
+    cmd = ["docker", "compose", "-f", str(COMPOSE_FILE)]
+    if extra_compose:
+        cmd.extend(extra_compose)
+    cmd.extend(args)
+    return cmd
 
 
 def run(cmd: list[str]) -> int:
@@ -48,23 +58,24 @@ def run(cmd: list[str]) -> int:
 
 def run_suite(name: str, pytest_args: list[str]) -> int:
     suite = SUITES[name]
+    extra = suite.get("extra_compose")
     profile_flags: list[str] = []
     for p in suite["profiles"]:
         profile_flags.extend(["--profile", p])
 
     print(f"\n=== Building [{name}] ===", flush=True)
-    rc = run(compose(*profile_flags, "build"))
+    rc = run(compose(*profile_flags, "build", extra_compose=extra))
     if rc != 0:
         return rc
 
     print(f"\n=== Running [{name}] via {suite['runner']} ===", flush=True)
-    cmd = compose(*profile_flags, "run", "--rm", suite["runner"])
+    cmd = compose(*profile_flags, "run", "--rm", suite["runner"], extra_compose=extra)
     if pytest_args:
         cmd.extend(["python3", "-m", "pytest", "-v", "--tb=short", *pytest_args])
     rc = run(cmd)
 
     print(f"\n=== Teardown [{name}] ===", flush=True)
-    run(compose(*profile_flags, "down"))
+    run(compose(*profile_flags, "down", extra_compose=extra))
     return rc
 
 
@@ -73,6 +84,7 @@ def main():
     parser.add_argument("--ad", action="store_true", help="Include Samba AD DC")
     parser.add_argument("--socks", action="store_true", help="Include SOCKS proxy")
     parser.add_argument("--socks-ad", action="store_true", help="SOCKS proxy + AD DC")
+    parser.add_argument("--ad-multi", action="store_true", help="Multi-server AD (too-many-open-files repro)")
     parser.add_argument("--all", action="store_true", help="All suites")
     parser.add_argument("--no-base", action="store_true", help="Skip base suite")
     parser.add_argument("pytest_args", nargs="*", help="Extra pytest arguments (after --)")
@@ -82,7 +94,7 @@ def main():
     if args.all:
         suites = ["base", "ad", "socks", "socks-ad"]
     else:
-        if not args.no_base and not args.socks:
+        if not args.no_base and not args.socks and not args.ad_multi:
             suites.append("base")
         if args.ad:
             if "base" in suites:
@@ -92,6 +104,8 @@ def main():
             suites.append("socks")
         if args.socks_ad:
             suites.append("socks-ad")
+        if args.ad_multi:
+            suites.append("ad-multi")
 
     if not suites:
         suites = ["base"]

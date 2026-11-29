@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 from snaffler.config.configuration import SnafflerConfiguration
 from snaffler.discovery.tree import TreeWalker
 from snaffler.transport.ftp import FTPTransport
-from snaffler.utils.connection_cache import ThreadLocalConnectionCache
+from snaffler.utils.connection_cache import ThreadLocalConnectionCache, default_max_size
 from snaffler.utils.fatal import check_fatal_os_error
 
 logger = logging.getLogger("snaffler")
@@ -59,6 +59,7 @@ class FTPTreeWalker(TreeWalker):
             health_check_fn=lambda ftp: ftp.voidcmd("NOOP"),
             disconnect_fn=lambda ftp: ftp.quit(),
             cache_attr="connections",
+            max_size=default_max_size(cfg.advanced.tree_threads),
         )
 
     def close(self) -> None:

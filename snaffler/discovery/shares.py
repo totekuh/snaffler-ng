@@ -15,7 +15,7 @@ from impacket.smbconnection import SessionError
 from snaffler.classifiers.rules import ClassifierRule, MatchAction, MatchLocation
 from snaffler.config.configuration import SnafflerConfiguration
 from snaffler.transport.smb import SMBTransport
-from snaffler.utils.connection_cache import ThreadLocalConnectionCache
+from snaffler.utils.connection_cache import ThreadLocalConnectionCache, default_max_size
 from snaffler.utils.fatal import check_fatal_os_error
 from snaffler.utils.path_utils import extract_unc_share_name
 
@@ -92,8 +92,9 @@ class ShareFinder:
                 timeout=self.cfg.auth.smb_timeout,
             ),
             health_check_fn=lambda smb: smb.getServerName(),
-            disconnect_fn=lambda smb: smb.logoff(),
+            disconnect_fn=lambda smb: smb.close(),
             cache_attr="smb_cache",
+            max_size=default_max_size(cfg.advanced.share_threads),
         )
         self._sysvol_lock = threading.Lock()
         self._sysvol_scanned = False
