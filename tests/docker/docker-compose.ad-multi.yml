@@ -242,6 +242,7 @@ services:
       - AD_USER=Administrator
       - AD_PASS=Passw0rd!Testing
       - SNAFFLER_TEST_DOCKER=1
+      - SNAFFLER_TEST_AD_MULTI=1
     command: python3 -m pytest tests/integration/test_ad_scan_too_many_open_files.py -v --tb=long -x
     profiles: ["ad-multi"]
 

@@ -21,12 +21,12 @@ from snaffler.config.configuration import SnafflerConfiguration
 from snaffler.discovery.ad import ADDiscovery
 from snaffler.engine.runner import SnafflerRunner
 
-_IN_DOCKER = os.environ.get("SNAFFLER_TEST_DOCKER") == "1"
+_AD_MULTI = os.environ.get("SNAFFLER_TEST_AD_MULTI") == "1"
 _DC_HOST = os.environ.get("AD_DC_HOST", "")
 
 pytestmark = pytest.mark.skipif(
-    not _IN_DOCKER or not _DC_HOST,
-    reason="Requires ad-multi Docker environment",
+    not _AD_MULTI,
+    reason="Requires ad-multi Docker environment (SNAFFLER_TEST_AD_MULTI=1)",
 )
 
 _DOMAIN = os.environ.get("AD_DOMAIN", "testlab.local")
@@ -68,8 +68,7 @@ class TestADMultiDiscovery:
     def test_ldap_discovers_70_plus_computers(self):
         computers = _discover_computers()
         assert len(computers) >= 70, (
-            f"Expected 70+ computers (20 real + 50 fake), got {len(computers)}: "
-            f"{computers[:10]}..."
+            f"Expected 70+ computers (20 real + 50 fake), got {len(computers)}: {computers[:10]}..."
         )
 
     def test_real_servers_discoverable(self):
@@ -101,23 +100,22 @@ class TestADScanLRU:
             try:
                 resource.setrlimit(resource.RLIMIT_NOFILE, (limit, hard))
                 fds_before = _count_open_fds()
-                cfg = _make_cfg(**{
-                    "targets.computer_targets": computers,
-                    "advanced.max_threads": 60,
-                    "advanced.share_threads": 20,
-                    "advanced.tree_threads": 20,
-                    "advanced.file_threads": 20,
-                    "advanced.dns_threads": 50,
-                    "targets.skip_disabled_computers": False,
-                })
+                cfg = _make_cfg(
+                    **{
+                        "targets.computer_targets": computers,
+                        "advanced.max_threads": 60,
+                        "advanced.share_threads": 20,
+                        "advanced.tree_threads": 20,
+                        "advanced.file_threads": 20,
+                        "advanced.dns_threads": 50,
+                        "targets.skip_disabled_computers": False,
+                    }
+                )
                 runner = SnafflerRunner(cfg)
                 runner.execute()
 
                 fds_after = _count_open_fds()
-                assert fds_after < limit, (
-                    f"FD count {fds_after} should stay under ulimit {limit} "
-                    f"(before={fds_before})"
-                )
+                assert fds_after < limit, f"FD count {fds_after} should stay under ulimit {limit} (before={fds_before})"
             finally:
                 resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
 
@@ -129,14 +127,16 @@ class TestADScanLRU:
         """
         fds_baseline = _count_open_fds()
 
-        cfg = _make_cfg(**{
-            "advanced.max_threads": 60,
-            "advanced.share_threads": 20,
-            "advanced.tree_threads": 20,
-            "advanced.file_threads": 20,
-            "advanced.dns_threads": 50,
-            "targets.skip_disabled_computers": False,
-        })
+        cfg = _make_cfg(
+            **{
+                "advanced.max_threads": 60,
+                "advanced.share_threads": 20,
+                "advanced.tree_threads": 20,
+                "advanced.file_threads": 20,
+                "advanced.dns_threads": 50,
+                "targets.skip_disabled_computers": False,
+            }
+        )
         runner = SnafflerRunner(cfg)
         runner.execute()
 
@@ -150,14 +150,16 @@ class TestADScanLRU:
 
     def test_default_ulimit_scan_completes(self):
         """With normal ulimit, domain scan should complete without FD errors."""
-        cfg = _make_cfg(**{
-            "advanced.max_threads": 15,
-            "advanced.share_threads": 5,
-            "advanced.tree_threads": 5,
-            "advanced.file_threads": 5,
-            "advanced.dns_threads": 10,
-            "targets.skip_disabled_computers": False,
-        })
+        cfg = _make_cfg(
+            **{
+                "advanced.max_threads": 15,
+                "advanced.share_threads": 5,
+                "advanced.tree_threads": 5,
+                "advanced.file_threads": 5,
+                "advanced.dns_threads": 10,
+                "targets.skip_disabled_computers": False,
+            }
+        )
         runner = SnafflerRunner(cfg)
         runner.execute()
         assert runner.progress.scan_complete is True
