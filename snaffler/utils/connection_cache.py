@@ -83,7 +83,7 @@ class ThreadLocalConnectionCache:
             self._all_connections.add(conn)
 
         if self._max_size > 0 and len(cache) > self._max_size:
-            oldest_key, oldest_conn = cache.popitem(last=False)
+            _, oldest_conn = cache.popitem(last=False)
             with self._conn_lock:
                 self._all_connections.discard(oldest_conn)
             try:
