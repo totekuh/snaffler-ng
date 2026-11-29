@@ -600,6 +600,8 @@ class TestDotNetJsonSchema:
         rw = red["eventProperties"]["Red"]["FileResult"]["RwStatus"]
 
         assert rw["CanRead"] is True
+        assert rw["CanWrite"] is False
+        assert rw["CanModify"] is False
 
     def test_backslash_unc_paths(self, tmp_path):
         db_path = tmp_path / "snaffler.db"

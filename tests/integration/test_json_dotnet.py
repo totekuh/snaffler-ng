@@ -125,6 +125,8 @@ class TestResultsJsonDotNet:
             triage = next(iter(props))
             rw = props[triage]["FileResult"]["RwStatus"]
             assert rw["CanRead"] is True
+            assert rw["CanWrite"] is False
+            assert rw["CanModify"] is False
 
     def test_finding_count_matches_db(self, scan_db):
         result = subprocess.run(
@@ -180,3 +182,5 @@ class TestStreamingJsonDotNet:
             assert "MatchedRule" in fr
             assert "RwStatus" in fr
             assert fr["RwStatus"]["CanRead"] is True
+            assert fr["RwStatus"]["CanWrite"] is False
+            assert fr["RwStatus"]["CanModify"] is False

@@ -130,6 +130,8 @@ def _format_dotnet_file_result(
                     },
                     "RwStatus": {
                         "CanRead": True,
+                        "CanWrite": False,
+                        "CanModify": False,
                     },
                 }
             }

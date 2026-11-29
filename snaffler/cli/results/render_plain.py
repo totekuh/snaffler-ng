@@ -6,7 +6,7 @@ from typing import Any
 import typer
 
 from snaffler.cli.results.queries import TRIAGE_COLORS
-from snaffler.utils.logger import Colors, _format_dotnet_file_result, format_size
+from snaffler.utils.logger import Colors, _format_dotnet_file_result, _to_iso_timestamp, format_size
 
 
 def _render_plain(
@@ -86,7 +86,7 @@ def _render_json(
     for f in findings:
         found_at = f.get("found_at", "")
         dotnet_findings.append(_format_dotnet_file_result(
-            timestamp=found_at,
+            timestamp=_to_iso_timestamp(found_at) if found_at else "",
             file_path=f["file_path"],
             triage=f["triage"],
             rule_name=f["rule_name"],
