@@ -6,7 +6,7 @@ import hashlib
 import json
 import logging
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable, ClassVar
 
@@ -149,7 +149,7 @@ class SnafflerJSONFormatter(logging.Formatter):
     }
 
     def format(self, record: logging.LogRecord) -> str:
-        timestamp = datetime.fromtimestamp(record.created, tz=timezone.utc).strftime(
+        timestamp = datetime.fromtimestamp(record.created, tz=UTC).strftime(
             "%Y-%m-%dT%H:%M:%S."
         ) + f"{int(record.msecs):03d}Z"
         level = self.LEVEL_MAP.get(record.levelname, record.levelname)
