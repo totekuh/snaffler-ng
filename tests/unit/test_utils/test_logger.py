@@ -4,9 +4,15 @@ import json
 import logging
 from unittest.mock import MagicMock, patch
 
-from snaffler.utils import logger as logger_mod
-from snaffler.utils.logger import log_file_result, setup_logging
+import pytest
 
+from snaffler.utils import logger as logger_mod
+from snaffler.utils.logger import (
+    _format_dotnet_file_result,
+    _to_iso_timestamp,
+    log_file_result,
+    setup_logging,
+)
 
 # ---- BUG-NEW-1: _finding_store only called when suppress_log=False ----
 
@@ -133,12 +139,8 @@ class TestTSVFileHandlerLeak:
             log_to_console=False,
         )
         try:
-            file_handlers = [
-                h for h in lg.handlers if isinstance(h, logging.FileHandler)
-            ]
-            assert len(file_handlers) == 1, (
-                f"Expected exactly 1 FileHandler, got {len(file_handlers)}"
-            )
+            file_handlers = [h for h in lg.handlers if isinstance(h, logging.FileHandler)]
+            assert len(file_handlers) == 1, f"Expected exactly 1 FileHandler, got {len(file_handlers)}"
         finally:
             for h in lg.handlers[:]:
                 h.close()
@@ -264,3 +266,184 @@ class TestCreatedAccessedOutput:
         text = out.read_text()
         assert "[ctime:2024-01-01 00:00:00]" in text
         assert "[atime:2024-01-02 00:00:00]" in text
+
+
+class TestToIsoTimestamp:
+    @pytest.mark.parametrize(
+        "input_ts, expected",
+        [
+            ("2025-01-15 10:00:00", "2025-01-15T10:00:00.000Z"),
+            ("2025-01-15T10:00:00", "2025-01-15T10:00:00.000Z"),
+            ("2025-01-15", "2025-01-15T00:00:00.000Z"),
+            ("garbage", "garbage"),
+            ("", ""),
+        ],
+    )
+    def test_format_conversion(self, input_ts, expected):
+        assert _to_iso_timestamp(input_ts) == expected
+
+
+class TestFormatDotnetFileResult:
+    def test_minimal_call_produces_envelope(self):
+        result = _format_dotnet_file_result(
+            timestamp="2025-01-15T10:00:00.000Z",
+            file_path="//server/share/file.txt",
+            triage="Red",
+            rule_name="TestRule",
+        )
+        assert result["time"] == "2025-01-15T10:00:00.000Z"
+        assert result["level"] == "Warn"
+        assert result["message"].startswith("[File] <Red>")
+        fr = result["eventProperties"]["Red"]["FileResult"]
+        assert "FileInfo" in fr
+        assert "TextResult" in fr
+        assert "MatchedRule" in fr
+        assert "RwStatus" in fr
+
+    def test_size_none_defaults_to_zero(self):
+        result = _format_dotnet_file_result(
+            timestamp="",
+            file_path="//a/b.txt",
+            triage="Green",
+            rule_name="R",
+            size=None,
+        )
+        fi = result["eventProperties"]["Green"]["FileResult"]["FileInfo"]
+        assert fi["Length"] == 0
+
+    def test_path_conversion_to_backslash(self):
+        result = _format_dotnet_file_result(
+            timestamp="",
+            file_path="//server/share/dir/file.txt",
+            triage="Red",
+            rule_name="R",
+        )
+        fi = result["eventProperties"]["Red"]["FileResult"]["FileInfo"]
+        assert fi["FullName"] == "\\\\server\\share\\dir\\file.txt"
+        assert "/" not in fi["FullName"]
+        assert "\\\\server\\share\\dir\\file.txt" in result["message"]
+
+    def test_basename_extraction(self):
+        result = _format_dotnet_file_result(
+            timestamp="",
+            file_path="//a/b/deep/file.conf",
+            triage="Yellow",
+            rule_name="R",
+        )
+        fi = result["eventProperties"]["Yellow"]["FileResult"]["FileInfo"]
+        assert fi["Name"] == "file.conf"
+
+    def test_all_timestamps_present(self):
+        result = _format_dotnet_file_result(
+            timestamp="",
+            file_path="//a/b.txt",
+            triage="Red",
+            rule_name="R",
+            mtime="2025-01-03 00:00:00",
+            ctime="2025-01-01 00:00:00",
+            atime="2025-01-02 00:00:00",
+        )
+        fi = result["eventProperties"]["Red"]["FileResult"]["FileInfo"]
+        assert fi["CreationTime"] == "2025-01-01T00:00:00.000Z"
+        assert fi["CreationTimeUtc"] == "2025-01-01T00:00:00.000Z"
+        assert fi["LastWriteTime"] == "2025-01-03T00:00:00.000Z"
+        assert fi["LastWriteTimeUtc"] == "2025-01-03T00:00:00.000Z"
+        assert fi["LastAccessTime"] == "2025-01-02T00:00:00.000Z"
+        assert fi["LastAccessTimeUtc"] == "2025-01-02T00:00:00.000Z"
+
+    def test_no_timestamps_omits_keys(self):
+        result = _format_dotnet_file_result(
+            timestamp="",
+            file_path="//a/b.txt",
+            triage="Red",
+            rule_name="R",
+        )
+        fi = result["eventProperties"]["Red"]["FileResult"]["FileInfo"]
+        for key in (
+            "CreationTime",
+            "CreationTimeUtc",
+            "LastWriteTime",
+            "LastWriteTimeUtc",
+            "LastAccessTime",
+            "LastAccessTimeUtc",
+        ):
+            assert key not in fi
+
+    def test_match_present(self):
+        result = _format_dotnet_file_result(
+            timestamp="",
+            file_path="//a/b.txt",
+            triage="Red",
+            rule_name="R",
+            match="secret_value",
+        )
+        tr = result["eventProperties"]["Red"]["FileResult"]["TextResult"]
+        assert tr["MatchedStrings"] == ["secret_value"]
+
+    def test_match_absent(self):
+        result = _format_dotnet_file_result(
+            timestamp="",
+            file_path="//a/b.txt",
+            triage="Red",
+            rule_name="R",
+        )
+        tr = result["eventProperties"]["Red"]["FileResult"]["TextResult"]
+        assert tr["MatchedStrings"] == []
+
+
+class TestSnafflerJSONFormatterLevelMap:
+    @pytest.mark.parametrize(
+        "py_level, py_levelno, expected",
+        [
+            ("DEBUG", logging.DEBUG, "Debug"),
+            ("INFO", logging.INFO, "Info"),
+            ("WARNING", logging.WARNING, "Warn"),
+            ("ERROR", logging.ERROR, "Error"),
+            ("CRITICAL", logging.CRITICAL, "Fatal"),
+        ],
+    )
+    def test_level_mapping(self, tmp_path, py_level, py_levelno, expected):
+        out = tmp_path / f"level_{py_level}.json"
+        lg = setup_logging(
+            log_to_file=True,
+            log_file_path=str(out),
+            log_type="json",
+            log_to_console=False,
+            log_level="trace",
+        )
+        try:
+            lg.log(py_levelno, "test message")
+        finally:
+            for h in lg.handlers[:]:
+                h.close()
+            lg.handlers.clear()
+
+        lines = [l for l in out.read_text().splitlines() if l.strip()]
+        assert len(lines) >= 1
+        record = json.loads(lines[-1])
+        assert record["level"] == expected
+
+
+class TestNonFindingJsonRecord:
+    def test_plain_message_has_no_event_properties(self, tmp_path):
+        out = tmp_path / "plain_msg.json"
+        lg = setup_logging(
+            log_to_file=True,
+            log_file_path=str(out),
+            log_type="json",
+            log_to_console=False,
+            log_level="info",
+        )
+        try:
+            lg.info("Starting scan")
+        finally:
+            for h in lg.handlers[:]:
+                h.close()
+            lg.handlers.clear()
+
+        lines = [l for l in out.read_text().splitlines() if l.strip()]
+        assert len(lines) >= 1
+        record = json.loads(lines[-1])
+        assert record["level"] == "Info"
+        assert record["message"] == "Starting scan"
+        assert "eventProperties" not in record

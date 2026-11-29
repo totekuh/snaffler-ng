@@ -104,16 +104,61 @@ def _populate_db(conn):
         "INSERT INTO finding (finding_id, file_path, triage, rule_name, "
         "match_text, context, size, mtime, found_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
-            ("aaa", "//DC01/IT$/passwords.kdbx", "Black", "KeepPassKDBX",
-             None, None, 2200000, "2025-01-15", "2026-02-24T10:30:00"),
-            ("bbb", "//FS02/deploy$/id_rsa", "Black", "PrivateKey",
-             None, "-----BEGIN RSA PRIVATE KEY-----", 1700, "2025-02-01", "2026-02-24T10:31:00"),
-            ("ccc", "//WEB01/wwwroot$/web.config", "Red", "WebConfig",
-             None, 'connectionString="Server=sql01;..."', 4300, "2025-03-10", "2026-02-24T10:32:00"),
-            ("ddd", "//FS01/Data/notes.txt", "Yellow", "InterestingFile",
-             None, None, 800, "2025-04-01", "2026-02-24T10:33:00"),
-            ("eee", "//FS01/Data/readme.md", "Green", "MildlyInteresting",
-             None, None, 200, "2025-05-01", "2026-02-24T10:34:00"),
+            (
+                "aaa",
+                "//DC01/IT$/passwords.kdbx",
+                "Black",
+                "KeepPassKDBX",
+                None,
+                None,
+                2200000,
+                "2025-01-15",
+                "2026-02-24T10:30:00",
+            ),
+            (
+                "bbb",
+                "//FS02/deploy$/id_rsa",
+                "Black",
+                "PrivateKey",
+                None,
+                "-----BEGIN RSA PRIVATE KEY-----",
+                1700,
+                "2025-02-01",
+                "2026-02-24T10:31:00",
+            ),
+            (
+                "ccc",
+                "//WEB01/wwwroot$/web.config",
+                "Red",
+                "WebConfig",
+                None,
+                'connectionString="Server=sql01;..."',
+                4300,
+                "2025-03-10",
+                "2026-02-24T10:32:00",
+            ),
+            (
+                "ddd",
+                "//FS01/Data/notes.txt",
+                "Yellow",
+                "InterestingFile",
+                None,
+                None,
+                800,
+                "2025-04-01",
+                "2026-02-24T10:33:00",
+            ),
+            (
+                "eee",
+                "//FS01/Data/readme.md",
+                "Green",
+                "MildlyInteresting",
+                None,
+                None,
+                200,
+                "2025-05-01",
+                "2026-02-24T10:34:00",
+            ),
         ],
     )
     conn.commit()
@@ -130,9 +175,7 @@ class TestExportDB:
         conn.close()
 
         out_path = tmp_path / "exported.db"
-        result = runner.invoke(
-            app, ["results", "export", str(out_path), "--state-file", str(db_path)]
-        )
+        result = runner.invoke(app, ["results", "export", str(out_path), "--state-file", str(db_path)])
 
         assert result.exit_code == 0
         assert "Exported state DB to" in result.output
@@ -159,9 +202,7 @@ class TestExportDB:
         conn.close()
 
         out_path = tmp_path / "exported.db"
-        runner.invoke(
-            app, ["results", "export", str(out_path), "--state-file", str(db_path)]
-        )
+        runner.invoke(app, ["results", "export", str(out_path), "--state-file", str(db_path)])
 
         # Check gzip magic bytes
         with open(out_path, "rb") as f:
@@ -175,9 +216,7 @@ class TestExportDB:
         conn.close()
 
         out_path = tmp_path / "exported.db"
-        runner.invoke(
-            app, ["results", "export", str(out_path), "--state-file", str(db_path)]
-        )
+        runner.invoke(app, ["results", "export", str(out_path), "--state-file", str(db_path)])
 
         exp_conn, tmp_db = _open_exported_db(out_path)
         try:
@@ -192,7 +231,6 @@ class TestExportDB:
         assert row[1] == "Black"
         assert row[2] == "PrivateKey"
         assert row[3] == "-----BEGIN RSA PRIVATE KEY-----"
-
 
 
 # ───────────────────────────── Export is DB-only ─────────────────────────────
@@ -338,6 +376,161 @@ class TestImportErrors:
 # ───────────────────────────── Round-trip ─────────────────────────────
 
 
+def _create_db_old_schema(path):
+    """Create a DB with the old 9-column finding schema (no ctime/atime)."""
+    conn = sqlite3.connect(str(path))
+    conn.executescript("""
+        CREATE TABLE sync (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE target_computer (
+            name TEXT PRIMARY KEY COLLATE NOCASE, ip TEXT, done INTEGER DEFAULT 0
+        );
+        CREATE TABLE target_share (
+            unc_path TEXT PRIMARY KEY COLLATE NOCASE,
+            readable INTEGER DEFAULT NULL,
+            done INTEGER DEFAULT 0
+        );
+        CREATE TABLE target_dir (
+            unc_path TEXT PRIMARY KEY COLLATE NOCASE,
+            share TEXT NOT NULL COLLATE NOCASE, walked INTEGER DEFAULT 0
+        );
+        CREATE TABLE target_file (
+            unc_path TEXT PRIMARY KEY COLLATE NOCASE,
+            share TEXT NOT NULL COLLATE NOCASE,
+            size INTEGER, mtime REAL, checked INTEGER DEFAULT 0
+        );
+        CREATE TABLE finding (
+            finding_id TEXT PRIMARY KEY,
+            file_path TEXT NOT NULL,
+            triage TEXT NOT NULL,
+            rule_name TEXT NOT NULL,
+            match_text TEXT,
+            context TEXT,
+            size INTEGER,
+            mtime TEXT,
+            found_at TEXT NOT NULL
+        );
+    """)
+    return conn
+
+
+def _populate_old_schema(conn):
+    conn.execute(
+        "INSERT INTO finding (finding_id, file_path, triage, rule_name, "
+        "match_text, context, size, mtime, found_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            "old1",
+            "//DC01/IT$/secret.txt",
+            "Black",
+            "KeepPassKDBX",
+            None,
+            None,
+            1000,
+            "2025-01-15",
+            "2026-02-24T10:30:00",
+        ),
+    )
+    conn.commit()
+
+
+class TestImportColumnIntersection:
+    """Import between DBs with mismatched finding schemas (ctime/atime presence)."""
+
+    def test_old_source_into_new_target(self, tmp_path):
+        src_path = tmp_path / "old.db"
+        src_conn = _create_db_old_schema(src_path)
+        _populate_old_schema(src_conn)
+        src_conn.close()
+
+        tgt_path = tmp_path / "new.db"
+        tgt_conn = _create_db(tgt_path)
+        tgt_conn.close()
+
+        result = runner.invoke(app, ["results", "import", str(src_path), "--state-file", str(tgt_path)])
+        assert result.exit_code == 0
+        assert "Imported 1 new finding" in result.output
+
+        conn = sqlite3.connect(str(tgt_path))
+        row = conn.execute("SELECT ctime, atime FROM finding WHERE finding_id = 'old1'").fetchone()
+        conn.close()
+        assert row[0] is None
+        assert row[1] is None
+
+    def test_new_source_into_old_target(self, tmp_path):
+        src_path = tmp_path / "new.db"
+        src_conn = _create_db(src_path)
+        src_conn.execute(
+            "INSERT INTO finding (finding_id, file_path, triage, rule_name, "
+            "match_text, context, size, mtime, ctime, atime, found_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "new1",
+                "//FS01/Data/secret.key",
+                "Red",
+                "PrivateKey",
+                None,
+                "-----BEGIN RSA PRIVATE KEY-----",
+                1700,
+                "2025-02-01",
+                "2025-01-01",
+                "2025-01-15",
+                "2026-02-24T10:31:00",
+            ),
+        )
+        src_conn.commit()
+        src_conn.close()
+
+        tgt_path = tmp_path / "old.db"
+        tgt_conn = _create_db_old_schema(tgt_path)
+        tgt_conn.close()
+
+        result = runner.invoke(app, ["results", "import", str(src_path), "--state-file", str(tgt_path)])
+        assert result.exit_code == 0
+        assert "Imported 1 new finding" in result.output
+
+        conn = sqlite3.connect(str(tgt_path))
+        row = conn.execute("SELECT file_path, triage FROM finding WHERE finding_id = 'new1'").fetchone()
+        conn.close()
+        assert row[0] == "//FS01/Data/secret.key"
+        assert row[1] == "Red"
+
+    def test_identical_schemas_preserves_all_columns(self, tmp_path):
+        src_path = tmp_path / "src.db"
+        src_conn = _create_db(src_path)
+        src_conn.execute(
+            "INSERT INTO finding (finding_id, file_path, triage, rule_name, "
+            "match_text, context, size, mtime, ctime, atime, found_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "id1",
+                "//DC01/SYSVOL/login.bat",
+                "Yellow",
+                "InterestingFile",
+                None,
+                None,
+                512,
+                "2025-01-15",
+                "2025-01-01",
+                "2025-01-14",
+                "2026-02-24T10:30:00",
+            ),
+        )
+        src_conn.commit()
+        src_conn.close()
+
+        tgt_path = tmp_path / "tgt.db"
+        tgt_conn = _create_db(tgt_path)
+        tgt_conn.close()
+
+        result = runner.invoke(app, ["results", "import", str(src_path), "--state-file", str(tgt_path)])
+        assert result.exit_code == 0
+
+        conn = sqlite3.connect(str(tgt_path))
+        row = conn.execute("SELECT ctime, atime FROM finding WHERE finding_id = 'id1'").fetchone()
+        conn.close()
+        assert row[0] == "2025-01-01"
+        assert row[1] == "2025-01-14"
+
+
 class TestRoundTrip:
     def test_export_db_then_import(self, tmp_path):
         """Export as DB, then import into a fresh DB — all findings preserved."""
@@ -347,18 +540,13 @@ class TestRoundTrip:
         src_conn.close()
 
         exported_path = tmp_path / "exported.db"
-        runner.invoke(
-            app, ["results", "export", str(exported_path), "--state-file", str(src_path)]
-        )
+        runner.invoke(app, ["results", "export", str(exported_path), "--state-file", str(src_path)])
 
         tgt_path = tmp_path / "fresh.db"
-        result = runner.invoke(
-            app, ["results", "import", str(exported_path), "--state-file", str(tgt_path)]
-        )
+        result = runner.invoke(app, ["results", "import", str(exported_path), "--state-file", str(tgt_path)])
 
         assert result.exit_code == 0
         conn = sqlite3.connect(str(tgt_path))
         count = conn.execute("SELECT COUNT(*) FROM finding").fetchone()[0]
         conn.close()
         assert count == 5
-

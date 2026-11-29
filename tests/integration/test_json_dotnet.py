@@ -7,6 +7,7 @@ emit the .NET nested eventProperties schema.
 
 import json
 import os
+import re
 import sqlite3
 import subprocess
 
@@ -34,7 +35,8 @@ class TestResultsJsonDotNet:
     def test_produces_valid_json(self, scan_db):
         result = subprocess.run(
             ["snaffler", "results", "--state", scan_db, "--format", "json"],
-            capture_output=True, text=True,
+            capture_output=True,
+            text=True,
         )
         assert result.returncode == 0
         data = json.loads(result.stdout)
@@ -45,7 +47,8 @@ class TestResultsJsonDotNet:
     def test_every_finding_has_dotnet_envelope(self, scan_db):
         result = subprocess.run(
             ["snaffler", "results", "--state", scan_db, "--format", "json"],
-            capture_output=True, text=True,
+            capture_output=True,
+            text=True,
         )
         data = json.loads(result.stdout)
 
@@ -60,7 +63,8 @@ class TestResultsJsonDotNet:
     def test_every_finding_has_file_result(self, scan_db):
         result = subprocess.run(
             ["snaffler", "results", "--state", scan_db, "--format", "json"],
-            capture_output=True, text=True,
+            capture_output=True,
+            text=True,
         )
         data = json.loads(result.stdout)
 
@@ -78,7 +82,8 @@ class TestResultsJsonDotNet:
     def test_file_info_has_backslash_unc(self, scan_db):
         result = subprocess.run(
             ["snaffler", "results", "--state", scan_db, "--format", "json"],
-            capture_output=True, text=True,
+            capture_output=True,
+            text=True,
         )
         data = json.loads(result.stdout)
 
@@ -95,7 +100,8 @@ class TestResultsJsonDotNet:
     def test_matched_rule_matches_db(self, scan_db):
         result = subprocess.run(
             ["snaffler", "results", "--state", scan_db, "--format", "json"],
-            capture_output=True, text=True,
+            capture_output=True,
+            text=True,
         )
         data = json.loads(result.stdout)
 
@@ -116,7 +122,8 @@ class TestResultsJsonDotNet:
     def test_rw_status_has_can_read(self, scan_db):
         result = subprocess.run(
             ["snaffler", "results", "--state", scan_db, "--format", "json"],
-            capture_output=True, text=True,
+            capture_output=True,
+            text=True,
         )
         data = json.loads(result.stdout)
 
@@ -131,7 +138,8 @@ class TestResultsJsonDotNet:
     def test_finding_count_matches_db(self, scan_db):
         result = subprocess.run(
             ["snaffler", "results", "--state", scan_db, "--format", "json"],
-            capture_output=True, text=True,
+            capture_output=True,
+            text=True,
         )
         data = json.loads(result.stdout)
 
@@ -140,6 +148,34 @@ class TestResultsJsonDotNet:
         conn.close()
 
         assert len(data["findings"]) == db_count
+
+    def test_timestamps_are_iso_format(self, scan_db):
+        result = subprocess.run(
+            ["snaffler", "results", "--state", scan_db, "--format", "json"],
+            capture_output=True,
+            text=True,
+        )
+        data = json.loads(result.stdout)
+        iso_re = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z")
+
+        for finding in data["findings"]:
+            assert iso_re.fullmatch(finding["time"]), f"bad timestamp: {finding['time']}"
+
+    def test_file_info_mtime_is_iso(self, scan_db):
+        result = subprocess.run(
+            ["snaffler", "results", "--state", scan_db, "--format", "json"],
+            capture_output=True,
+            text=True,
+        )
+        data = json.loads(result.stdout)
+
+        for finding in data["findings"]:
+            props = finding["eventProperties"]
+            triage = next(iter(props))
+            fi = props[triage]["FileResult"]["FileInfo"]
+            if "LastWriteTime" in fi:
+                assert fi["LastWriteTime"].endswith(".000Z")
+                assert fi["LastWriteTimeUtc"].endswith(".000Z")
 
 
 class TestStreamingJsonDotNet:
@@ -152,12 +188,19 @@ class TestStreamingJsonDotNet:
         result = subprocess.run(
             [
                 "snaffler",
-                "--unc", f"\\\\{SMB_HOST}\\testdata",
-                "--state", db_path,
-                "--fresh", "--no-banner", "--log-level", "data",
-                "-o", json_log,
+                "--unc",
+                f"\\\\{SMB_HOST}\\testdata",
+                "--state",
+                db_path,
+                "--fresh",
+                "--no-banner",
+                "--log-level",
+                "data",
+                "-o",
+                json_log,
             ],
-            capture_output=True, text=True,
+            capture_output=True,
+            text=True,
         )
         assert result.returncode == 0
 
@@ -184,3 +227,41 @@ class TestStreamingJsonDotNet:
             assert fr["RwStatus"]["CanRead"] is True
             assert fr["RwStatus"]["CanWrite"] is False
             assert fr["RwStatus"]["CanModify"] is False
+
+    def test_streaming_non_finding_records(self, tmp_path):
+        json_log = str(tmp_path / "all.json")
+        db_path = str(tmp_path / "scan.db")
+
+        result = subprocess.run(
+            [
+                "snaffler",
+                "--unc",
+                f"\\\\{SMB_HOST}\\testdata",
+                "--state",
+                db_path,
+                "--fresh",
+                "--no-banner",
+                "--log-level",
+                "info",
+                "-o",
+                json_log,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0
+
+        with open(json_log) as f:
+            lines = [l.strip() for l in f if l.strip()]
+
+        assert len(lines) > 0
+
+        non_finding = [l for l in lines if "eventProperties" not in l]
+        assert len(non_finding) > 0, "expected non-finding log lines with --log-level info"
+
+        for line in non_finding:
+            record = json.loads(line)
+            assert "time" in record
+            assert "level" in record
+            assert "message" in record
+            assert "eventProperties" not in record
