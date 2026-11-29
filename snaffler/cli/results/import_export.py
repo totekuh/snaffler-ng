@@ -45,7 +45,6 @@ def _export_db(state_file: str, output: str) -> None:
             pass
 
 
-
 def _is_gzip(path: str) -> bool:
     """Check if a file starts with the gzip magic bytes."""
     try:
@@ -113,7 +112,6 @@ def _import_db(input_path: str, state_file: str) -> int:
             Path(actual_path).unlink(missing_ok=True)
 
     return imported
-
 
 
 def _ensure_state_db(state_file: str) -> None:

@@ -85,17 +85,19 @@ def _render_json(
     dotnet_findings = []
     for f in findings:
         found_at = f.get("found_at", "")
-        dotnet_findings.append(_format_dotnet_file_result(
-            timestamp=_to_iso_timestamp(found_at) if found_at else "",
-            file_path=f["file_path"],
-            triage=f["triage"],
-            rule_name=f["rule_name"],
-            match=f.get("match_text"),
-            match_context=f.get("context"),
-            size=f.get("size"),
-            mtime=f.get("mtime"),
-            ctime=f.get("ctime"),
-            atime=f.get("atime"),
-        ))
+        dotnet_findings.append(
+            _format_dotnet_file_result(
+                timestamp=_to_iso_timestamp(found_at) if found_at else "",
+                file_path=f["file_path"],
+                triage=f["triage"],
+                rule_name=f["rule_name"],
+                match=f.get("match_text"),
+                match_context=f.get("context"),
+                size=f.get("size"),
+                mtime=f.get("mtime"),
+                ctime=f.get("ctime"),
+                atime=f.get("atime"),
+            )
+        )
     output = {"stats": stats, "findings": dotnet_findings, "unreadable_shares": unreadable_shares}
     typer.echo(json.dumps(output, indent=2, default=str))

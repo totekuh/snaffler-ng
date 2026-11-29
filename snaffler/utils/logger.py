@@ -149,31 +149,35 @@ class SnafflerJSONFormatter(logging.Formatter):
     }
 
     def format(self, record: logging.LogRecord) -> str:
-        timestamp = datetime.fromtimestamp(record.created, tz=UTC).strftime(
-            "%Y-%m-%dT%H:%M:%S."
-        ) + f"{int(record.msecs):03d}Z"
+        timestamp = (
+            datetime.fromtimestamp(record.created, tz=UTC).strftime("%Y-%m-%dT%H:%M:%S.") + f"{int(record.msecs):03d}Z"
+        )
         level = self.LEVEL_MAP.get(record.levelname, record.levelname)
 
         if getattr(record, "is_data", False):
-            return json.dumps(_format_dotnet_file_result(
-                timestamp=timestamp,
-                level=level,
-                file_path=getattr(record, "file_path", ""),
-                triage=getattr(record, "triage", "Green"),
-                rule_name=getattr(record, "rule_name", ""),
-                match=getattr(record, "match", None),
-                match_context=getattr(record, "match_context", None),
-                size=getattr(record, "size", None),
-                mtime=getattr(record, "mtime", None),
-                ctime=getattr(record, "ctime", None),
-                atime=getattr(record, "atime", None),
-            ))
+            return json.dumps(
+                _format_dotnet_file_result(
+                    timestamp=timestamp,
+                    level=level,
+                    file_path=getattr(record, "file_path", ""),
+                    triage=getattr(record, "triage", "Green"),
+                    rule_name=getattr(record, "rule_name", ""),
+                    match=getattr(record, "match", None),
+                    match_context=getattr(record, "match_context", None),
+                    size=getattr(record, "size", None),
+                    mtime=getattr(record, "mtime", None),
+                    ctime=getattr(record, "ctime", None),
+                    atime=getattr(record, "atime", None),
+                )
+            )
 
-        return json.dumps({
-            "time": timestamp,
-            "level": level,
-            "message": record.getMessage(),
-        })
+        return json.dumps(
+            {
+                "time": timestamp,
+                "level": level,
+                "message": record.getMessage(),
+            }
+        )
 
 
 class SnafflerTSVFormatter(logging.Formatter):
