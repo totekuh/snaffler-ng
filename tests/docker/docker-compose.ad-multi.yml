@@ -1,0 +1,257 @@
+# Multi-server AD environment.
+# 20 file servers + AD DC with computer objects pointing at them + 50 fake hosts.
+# Used by test_ad_scan_too_many_open_files.py to reproduce FD exhaustion.
+#
+# Usage:
+#   make test-e2e-ad-multi
+#   python tests/docker/run.py --ad-multi
+
+services:
+  ad-multi-fs-01: &ad-multi-fs
+    build:
+      context: samba
+    volumes:
+      - ../data:/srv/testdata:ro
+      - ./stress/smb-fileserver.conf:/etc/samba/smb.conf:ro
+      - ./stress/seed-shares.sh:/seed-shares.sh:ro
+    entrypoint: ["/bin/bash", "/seed-shares.sh"]
+    healthcheck:
+      test: ["CMD", "smbclient", "-L", "//127.0.0.1", "-N"]
+      interval: 2s
+      timeout: 3s
+      retries: 5
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.11
+    profiles: ["ad-multi"]
+
+  ad-multi-fs-02:
+    <<: *ad-multi-fs
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.12
+
+  ad-multi-fs-03:
+    <<: *ad-multi-fs
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.13
+
+  ad-multi-fs-04:
+    <<: *ad-multi-fs
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.14
+
+  ad-multi-fs-05:
+    <<: *ad-multi-fs
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.15
+
+  ad-multi-fs-06:
+    <<: *ad-multi-fs
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.16
+
+  ad-multi-fs-07:
+    <<: *ad-multi-fs
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.17
+
+  ad-multi-fs-08:
+    <<: *ad-multi-fs
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.18
+
+  ad-multi-fs-09:
+    <<: *ad-multi-fs
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.19
+
+  ad-multi-fs-10:
+    <<: *ad-multi-fs
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.20
+
+  ad-multi-fs-11:
+    <<: *ad-multi-fs
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.21
+
+  ad-multi-fs-12:
+    <<: *ad-multi-fs
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.22
+
+  ad-multi-fs-13:
+    <<: *ad-multi-fs
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.23
+
+  ad-multi-fs-14:
+    <<: *ad-multi-fs
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.24
+
+  ad-multi-fs-15:
+    <<: *ad-multi-fs
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.25
+
+  ad-multi-fs-16:
+    <<: *ad-multi-fs
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.26
+
+  ad-multi-fs-17:
+    <<: *ad-multi-fs
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.27
+
+  ad-multi-fs-18:
+    <<: *ad-multi-fs
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.28
+
+  ad-multi-fs-19:
+    <<: *ad-multi-fs
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.29
+
+  ad-multi-fs-20:
+    <<: *ad-multi-fs
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.30
+
+  ad-multi-dc:
+    build:
+      context: dc
+    hostname: dc01
+    domainname: testlab.local
+    privileged: true
+    environment:
+      REALM: TESTLAB.LOCAL
+      DOMAIN: TESTLAB
+      ADMIN_PASS: "Passw0rd!Testing"
+      STRESS_REAL_HOSTS: "10.58.0.11,10.58.0.12,10.58.0.13,10.58.0.14,10.58.0.15,10.58.0.16,10.58.0.17,10.58.0.18,10.58.0.19,10.58.0.20,10.58.0.21,10.58.0.22,10.58.0.23,10.58.0.24,10.58.0.25,10.58.0.26,10.58.0.27,10.58.0.28,10.58.0.29,10.58.0.30"
+      STRESS_FAKE_COUNT: "50"
+      STRESS_FAKE_SUBNET: "10.99.99"
+    volumes:
+      - ad-multi-samba-data:/var/lib/samba
+      - ad-multi-samba-etc:/etc/samba
+      - ad-multi-samba-shares:/srv/shares
+      - ./stress/provision-computers.py:/provision-computers.py:ro
+    tmpfs:
+      - /run
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        /entrypoint.sh &
+        SAMBA_PID=$$!
+        for i in $$(seq 1 60); do
+          samba-tool domain info 127.0.0.1 >/dev/null 2>&1 && break
+          sleep 2
+        done
+        python3 /provision-computers.py
+        touch /tmp/provision-done
+        wait $$SAMBA_PID
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.2
+        aliases:
+          - dc01.testlab.local
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/provision-done"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    profiles: ["ad-multi"]
+
+  ad-multi-runner:
+    build:
+      context: ../../
+      dockerfile: tests/docker/testrunner/Dockerfile
+    depends_on:
+      ad-multi-dc:
+        condition: service_healthy
+      ad-multi-fs-01:
+        condition: service_healthy
+      ad-multi-fs-02:
+        condition: service_healthy
+      ad-multi-fs-03:
+        condition: service_healthy
+      ad-multi-fs-04:
+        condition: service_healthy
+      ad-multi-fs-05:
+        condition: service_healthy
+      ad-multi-fs-06:
+        condition: service_healthy
+      ad-multi-fs-07:
+        condition: service_healthy
+      ad-multi-fs-08:
+        condition: service_healthy
+      ad-multi-fs-09:
+        condition: service_healthy
+      ad-multi-fs-10:
+        condition: service_healthy
+      ad-multi-fs-11:
+        condition: service_healthy
+      ad-multi-fs-12:
+        condition: service_healthy
+      ad-multi-fs-13:
+        condition: service_healthy
+      ad-multi-fs-14:
+        condition: service_healthy
+      ad-multi-fs-15:
+        condition: service_healthy
+      ad-multi-fs-16:
+        condition: service_healthy
+      ad-multi-fs-17:
+        condition: service_healthy
+      ad-multi-fs-18:
+        condition: service_healthy
+      ad-multi-fs-19:
+        condition: service_healthy
+      ad-multi-fs-20:
+        condition: service_healthy
+    dns:
+      - 10.58.0.2
+    networks:
+      ad_multi_net:
+        ipv4_address: 10.58.0.100
+    environment:
+      - AD_DC_HOST=10.58.0.2
+      - AD_DOMAIN=testlab.local
+      - AD_USER=Administrator
+      - AD_PASS=Passw0rd!Testing
+      - SNAFFLER_TEST_DOCKER=1
+    command: python3 -m pytest tests/integration/test_ad_scan_too_many_open_files.py -v --tb=long -x
+    profiles: ["ad-multi"]
+
+volumes:
+  ad-multi-samba-data:
+  ad-multi-samba-etc:
+  ad-multi-samba-shares:
+
+networks:
+  ad_multi_net:
+    ipam:
+      config:
+        - subnet: 10.58.0.0/24

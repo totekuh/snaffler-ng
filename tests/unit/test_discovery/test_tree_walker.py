@@ -343,7 +343,7 @@ def test_walk_directory_session_error_propagates():
             walker.walk_directory("//HOST/SHARE")
 
     # Connection should NOT be invalidated for SessionError — it's still valid
-    smb.logoff.assert_not_called()
+    smb.close.assert_not_called()
 
 
 def test_walk_directory_connection_error_invalidates():
@@ -359,7 +359,7 @@ def test_walk_directory_connection_error_invalidates():
             walker.walk_directory("//HOST/SHARE")
 
     # Connection should be invalidated on non-SessionError
-    smb.logoff.assert_called_once()
+    smb.close.assert_called_once()
 
 
 def test_walk_directory_invalid_unc():

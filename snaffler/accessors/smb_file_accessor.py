@@ -9,7 +9,7 @@ from impacket.smbconnection import SessionError
 
 from snaffler.accessors.file_accessor import FileAccessor
 from snaffler.transport.smb import SMBTransport
-from snaffler.utils.connection_cache import ThreadLocalConnectionCache
+from snaffler.utils.connection_cache import ThreadLocalConnectionCache, default_max_size
 from snaffler.utils.fatal import check_fatal_os_error
 from snaffler.utils.path_utils import parse_unc_path
 
@@ -23,8 +23,9 @@ class SMBFileAccessor(FileAccessor):
         self._cache = ThreadLocalConnectionCache(
             connect_fn=lambda server: self._transport.connect(server),
             health_check_fn=lambda smb: smb.getServerName(),
-            disconnect_fn=lambda smb: smb.logoff(),
+            disconnect_fn=lambda smb: smb.close(),
             cache_attr="smb_cache",
+            max_size=default_max_size(cfg.advanced.file_threads),
         )
 
     @staticmethod
