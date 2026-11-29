@@ -60,18 +60,22 @@ class DirsFindingsMixin:
         context: str | None = None,
         size: int | None = None,
         mtime: str | None = None,
+        ctime: str | None = None,
+        atime: str | None = None,
         found_at: str | None = None,
     ) -> None:
         from datetime import datetime
 
+        from snaffler.utils.logger import DB_TIMESTAMP_FMT
+
         if found_at is None:
-            found_at = datetime.now().isoformat()
+            found_at = datetime.now().strftime(DB_TIMESTAMP_FMT)
         with self.lock:
             self.conn.execute(
                 "INSERT OR REPLACE INTO finding "
                 "(finding_id, file_path, triage, rule_name, match_text, "
-                "context, size, mtime, found_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "context, size, mtime, ctime, atime, found_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     finding_id,
                     file_path,
@@ -81,6 +85,8 @@ class DirsFindingsMixin:
                     context,
                     size,
                     mtime,
+                    ctime,
+                    atime,
                     found_at,
                 ),
             )

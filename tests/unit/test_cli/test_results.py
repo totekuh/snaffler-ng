@@ -160,10 +160,10 @@ def test_json_output(tmp_path):
     assert data["stats"]["files"]["checked"] == 2
     assert data["stats"]["findings"]["total"] == 5
     assert data["stats"]["findings"]["black"] == 2
-    # Findings list
+    # Findings list — .NET schema: each finding has eventProperties.<triage>.FileResult
     assert len(data["findings"]) == 5
-    assert data["findings"][0]["triage"] == "Black"
-    assert data["findings"][-1]["triage"] == "Green"
+    assert "Black" in data["findings"][0]["eventProperties"]
+    assert "Green" in data["findings"][-1]["eventProperties"]
 
 
 def test_min_interest_filters(tmp_path):
@@ -172,6 +172,9 @@ def test_min_interest_filters(tmp_path):
     _populate_db(conn)
     conn.close()
 
+    def _triage(finding):
+        return next(iter(finding["eventProperties"]))
+
     # --min-interest 2 → only Red and Black
     result = runner.invoke(
         app, ["results", "--state", str(db_path), "--format", "json", "-b", "2"]
@@ -179,7 +182,7 @@ def test_min_interest_filters(tmp_path):
     assert result.exit_code == 0
     data = json.loads(result.output)
     assert len(data["findings"]) == 3
-    triages = {f["triage"] for f in data["findings"]}
+    triages = {_triage(f) for f in data["findings"]}
     assert triages == {"Black", "Red"}
 
     # --min-interest 3 → Black only
@@ -189,7 +192,7 @@ def test_min_interest_filters(tmp_path):
     assert result.exit_code == 0
     data = json.loads(result.output)
     assert len(data["findings"]) == 2
-    assert all(f["triage"] == "Black" for f in data["findings"])
+    assert all(_triage(f) == "Black" for f in data["findings"])
 
 
 def test_missing_db_error(tmp_path):
@@ -272,7 +275,7 @@ def test_wal_uncheckpointed_findings_visible(tmp_path):
     data = json.loads(result.output)
     assert data["stats"]["findings"]["black"] == 1
     assert len(data["findings"]) == 1
-    assert data["findings"][0]["triage"] == "Black"
+    assert "Black" in data["findings"][0]["eventProperties"]
 
 
 def test_empty_db_json(tmp_path):
@@ -394,3 +397,255 @@ def test_files_flag_respects_rule_filter(tmp_path):
     lines = [l for l in result.output.strip().splitlines() if l]
     assert len(lines) == 1
     assert "passwords.kdbx" in lines[0]
+
+
+# ---------- .NET JSON schema (results --format json) ----------
+
+
+def _create_db_with_timestamps(path):
+    """Create a DB with ctime/atime columns and populated timestamps."""
+    conn = sqlite3.connect(str(path))
+    conn.executescript("""
+        CREATE TABLE sync (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE target_computer (
+            name TEXT PRIMARY KEY COLLATE NOCASE, ip TEXT, done INTEGER DEFAULT 0
+        );
+        CREATE TABLE target_share (
+            unc_path TEXT PRIMARY KEY COLLATE NOCASE, done INTEGER DEFAULT 0
+        );
+        CREATE TABLE target_dir (
+            unc_path TEXT PRIMARY KEY COLLATE NOCASE,
+            share TEXT NOT NULL COLLATE NOCASE, walked INTEGER DEFAULT 0
+        );
+        CREATE TABLE target_file (
+            unc_path TEXT PRIMARY KEY COLLATE NOCASE,
+            share TEXT NOT NULL COLLATE NOCASE,
+            size INTEGER, mtime REAL, checked INTEGER DEFAULT 0
+        );
+        CREATE TABLE finding (
+            finding_id TEXT PRIMARY KEY,
+            file_path TEXT NOT NULL,
+            triage TEXT NOT NULL,
+            rule_name TEXT NOT NULL,
+            match_text TEXT,
+            context TEXT,
+            size INTEGER,
+            mtime TEXT,
+            ctime TEXT,
+            atime TEXT,
+            found_at TEXT NOT NULL
+        );
+    """)
+    conn.execute(
+        "INSERT INTO target_computer (name, ip, done) VALUES ('DC01', '10.0.0.1', 1)"
+    )
+    conn.execute(
+        "INSERT INTO target_share (unc_path, done) VALUES ('//DC01/SYSVOL', 1)"
+    )
+    conn.execute(
+        "INSERT INTO target_dir (unc_path, share, walked) "
+        "VALUES ('//DC01/SYSVOL', '//DC01/SYSVOL', 1)"
+    )
+    conn.execute(
+        "INSERT INTO target_file (unc_path, share, size, mtime, checked) "
+        "VALUES ('//DC01/SYSVOL/scripts/login.bat', '//DC01/SYSVOL', 512, 1700000000, 1)"
+    )
+    conn.execute(
+        "INSERT INTO finding "
+        "(finding_id, file_path, triage, rule_name, match_text, context, "
+        "size, mtime, ctime, atime, found_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ("f01", "//DC01/SYSVOL/scripts/login.bat", "Red", "KeepConfigRegexRed",
+         "password=hunter2", "line3: password=hunter2", 512,
+         "2025-01-15 10:00:00", "2025-01-01 00:00:00", "2025-01-14 09:00:00",
+         "2026-02-24T10:30:00"),
+    )
+    conn.execute(
+        "INSERT INTO finding "
+        "(finding_id, file_path, triage, rule_name, match_text, context, "
+        "size, mtime, ctime, atime, found_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ("f02", "//DC01/SYSVOL/scripts/map.ps1", "Black", "PrivateKey",
+         None, "-----BEGIN RSA PRIVATE KEY-----", 1700,
+         "2025-02-01 12:00:00", None, None, "2026-02-24T10:31:00"),
+    )
+    conn.commit()
+    return conn
+
+
+class TestDotNetJsonSchema:
+    """results --format json must emit .NET Snaffler-compatible nested schema."""
+
+    def test_finding_has_dotnet_envelope(self, tmp_path):
+        db_path = tmp_path / "snaffler.db"
+        conn = _create_db_with_timestamps(db_path)
+        conn.close()
+
+        result = runner.invoke(app, ["results", "--state", str(db_path), "--format", "json"])
+        assert result.exit_code == 0
+        data = json.loads(result.output)
+
+        finding = data["findings"][0]
+        assert "time" in finding
+        assert finding["level"] == "Warn"
+        assert finding["message"].startswith("[File] <")
+        assert "eventProperties" in finding
+
+    def test_file_result_structure(self, tmp_path):
+        db_path = tmp_path / "snaffler.db"
+        conn = _create_db_with_timestamps(db_path)
+        conn.close()
+
+        result = runner.invoke(app, ["results", "--state", str(db_path), "--format", "json"])
+        data = json.loads(result.output)
+
+        # First finding is Black (sorted by triage)
+        black = data["findings"][0]
+        fr = black["eventProperties"]["Black"]["FileResult"]
+
+        assert "FileInfo" in fr
+        assert "TextResult" in fr
+        assert "MatchedRule" in fr
+        assert "RwStatus" in fr
+
+    def test_file_info_fields(self, tmp_path):
+        db_path = tmp_path / "snaffler.db"
+        conn = _create_db_with_timestamps(db_path)
+        conn.close()
+
+        result = runner.invoke(app, ["results", "--state", str(db_path), "--format", "json"])
+        data = json.loads(result.output)
+
+        # Red finding has all timestamps
+        red = [f for f in data["findings"] if "Red" in f["eventProperties"]][0]
+        fi = red["eventProperties"]["Red"]["FileResult"]["FileInfo"]
+
+        assert fi["FullName"] == "\\\\DC01\\SYSVOL\\scripts\\login.bat"
+        assert fi["Name"] == "login.bat"
+        assert fi["Length"] == 512
+        assert fi["LastWriteTime"] == "2025-01-15T10:00:00.000Z"
+        assert fi["LastWriteTimeUtc"] == "2025-01-15T10:00:00.000Z"
+        assert fi["CreationTime"] == "2025-01-01T00:00:00.000Z"
+        assert fi["CreationTimeUtc"] == "2025-01-01T00:00:00.000Z"
+        assert fi["LastAccessTime"] == "2025-01-14T09:00:00.000Z"
+        assert fi["LastAccessTimeUtc"] == "2025-01-14T09:00:00.000Z"
+
+    def test_file_info_omits_absent_timestamps(self, tmp_path):
+        db_path = tmp_path / "snaffler.db"
+        conn = _create_db_with_timestamps(db_path)
+        conn.close()
+
+        result = runner.invoke(app, ["results", "--state", str(db_path), "--format", "json"])
+        data = json.loads(result.output)
+
+        # Black finding has no ctime/atime
+        black = [f for f in data["findings"] if "Black" in f["eventProperties"]][0]
+        fi = black["eventProperties"]["Black"]["FileResult"]["FileInfo"]
+
+        assert "CreationTime" not in fi
+        assert "LastAccessTime" not in fi
+        assert "LastWriteTime" in fi
+
+    def test_text_result_with_match(self, tmp_path):
+        db_path = tmp_path / "snaffler.db"
+        conn = _create_db_with_timestamps(db_path)
+        conn.close()
+
+        result = runner.invoke(app, ["results", "--state", str(db_path), "--format", "json"])
+        data = json.loads(result.output)
+
+        red = [f for f in data["findings"] if "Red" in f["eventProperties"]][0]
+        tr = red["eventProperties"]["Red"]["FileResult"]["TextResult"]
+
+        assert tr["MatchedStrings"] == ["password=hunter2"]
+        assert tr["MatchContext"] == "line3: password=hunter2"
+
+    def test_text_result_without_match(self, tmp_path):
+        db_path = tmp_path / "snaffler.db"
+        conn = _create_db_with_timestamps(db_path)
+        conn.close()
+
+        result = runner.invoke(app, ["results", "--state", str(db_path), "--format", "json"])
+        data = json.loads(result.output)
+
+        black = [f for f in data["findings"] if "Black" in f["eventProperties"]][0]
+        tr = black["eventProperties"]["Black"]["FileResult"]["TextResult"]
+
+        assert tr["MatchedStrings"] == []
+        assert tr["MatchContext"] == "-----BEGIN RSA PRIVATE KEY-----"
+
+    def test_matched_rule(self, tmp_path):
+        db_path = tmp_path / "snaffler.db"
+        conn = _create_db_with_timestamps(db_path)
+        conn.close()
+
+        result = runner.invoke(app, ["results", "--state", str(db_path), "--format", "json"])
+        data = json.loads(result.output)
+
+        red = [f for f in data["findings"] if "Red" in f["eventProperties"]][0]
+        mr = red["eventProperties"]["Red"]["FileResult"]["MatchedRule"]
+
+        assert mr["RuleName"] == "KeepConfigRegexRed"
+        assert mr["Triage"] == "Red"
+
+    def test_rw_status(self, tmp_path):
+        db_path = tmp_path / "snaffler.db"
+        conn = _create_db_with_timestamps(db_path)
+        conn.close()
+
+        result = runner.invoke(app, ["results", "--state", str(db_path), "--format", "json"])
+        data = json.loads(result.output)
+
+        red = [f for f in data["findings"] if "Red" in f["eventProperties"]][0]
+        rw = red["eventProperties"]["Red"]["FileResult"]["RwStatus"]
+
+        assert rw["CanRead"] is True
+        assert rw["CanWrite"] is False
+        assert rw["CanModify"] is False
+
+    def test_backslash_unc_paths(self, tmp_path):
+        db_path = tmp_path / "snaffler.db"
+        conn = _create_db_with_timestamps(db_path)
+        conn.close()
+
+        result = runner.invoke(app, ["results", "--state", str(db_path), "--format", "json"])
+        data = json.loads(result.output)
+
+        red = [f for f in data["findings"] if "Red" in f["eventProperties"]][0]
+
+        assert "\\\\" in red["message"]
+        fi = red["eventProperties"]["Red"]["FileResult"]["FileInfo"]
+        assert fi["FullName"].startswith("\\\\")
+        assert "/" not in fi["FullName"]
+
+    def test_backward_compat_old_db_without_timestamps(self, tmp_path):
+        """Old DBs without ctime/atime columns still produce valid .NET JSON."""
+        db_path = tmp_path / "snaffler.db"
+        conn = _create_db(db_path)
+        _populate_db(conn)
+        conn.close()
+
+        result = runner.invoke(app, ["results", "--state", str(db_path), "--format", "json"])
+        assert result.exit_code == 0
+        data = json.loads(result.output)
+
+        assert len(data["findings"]) == 5
+        for finding in data["findings"]:
+            assert "eventProperties" in finding
+            triage = next(iter(finding["eventProperties"]))
+            fr = finding["eventProperties"][triage]["FileResult"]
+            assert "FileInfo" in fr
+            assert "MatchedRule" in fr
+
+    def test_stats_wrapper_preserved(self, tmp_path):
+        db_path = tmp_path / "snaffler.db"
+        conn = _create_db_with_timestamps(db_path)
+        conn.close()
+
+        result = runner.invoke(app, ["results", "--state", str(db_path), "--format", "json"])
+        data = json.loads(result.output)
+
+        assert "stats" in data
+        assert "findings" in data
+        assert "unreadable_shares" in data
+        assert data["stats"]["findings"]["total"] == 2

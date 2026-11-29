@@ -6,11 +6,12 @@ import hashlib
 import json
 import logging
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable, ClassVar
 
 NO_COLOR = False
+DB_TIMESTAMP_FMT = "%Y-%m-%d %H:%M:%S"
 
 _finding_store: Callable[..., Any] | None = None
 _finding_store_warned = False
@@ -54,7 +55,7 @@ class SnafflerFormatter(logging.Formatter):
         self.logger = logger
 
     def format(self, record: logging.LogRecord) -> str:
-        timestamp = datetime.fromtimestamp(record.created).strftime("%Y-%m-%d %H:%M:%S")
+        timestamp = datetime.fromtimestamp(record.created).strftime(DB_TIMESTAMP_FMT)
         level = record.levelname
         message = record.getMessage()
 
@@ -66,29 +67,118 @@ class SnafflerFormatter(logging.Formatter):
         return f"[{timestamp}] [{level}] {message}"
 
 
+def _to_iso_timestamp(ts: str) -> str:
+    for fmt in (DB_TIMESTAMP_FMT, "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%d"):
+        try:
+            dt = datetime.strptime(ts, fmt)
+            return dt.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        except ValueError:
+            continue
+    return ts
+
+
+def _format_dotnet_file_result(
+    *,
+    timestamp: str,
+    level: str = "Warn",
+    file_path: str,
+    triage: str,
+    rule_name: str,
+    match: str | None = None,
+    match_context: str | None = None,
+    size: int | None = None,
+    mtime: str | None = None,
+    ctime: str | None = None,
+    atime: str | None = None,
+) -> dict[str, Any]:
+    unc_path = file_path.replace("/", "\\")
+    basename = file_path.rsplit("/", 1)[-1] if "/" in file_path else file_path
+
+    file_info: dict[str, Any] = {
+        "FullName": unc_path,
+        "Name": basename,
+        "Length": size if size is not None else 0,
+    }
+
+    if ctime:
+        iso = _to_iso_timestamp(ctime)
+        file_info["CreationTime"] = iso
+        file_info["CreationTimeUtc"] = iso
+    if mtime:
+        iso = _to_iso_timestamp(mtime)
+        file_info["LastWriteTime"] = iso
+        file_info["LastWriteTimeUtc"] = iso
+    if atime:
+        iso = _to_iso_timestamp(atime)
+        file_info["LastAccessTime"] = iso
+        file_info["LastAccessTimeUtc"] = iso
+
+    return {
+        "time": timestamp,
+        "level": level,
+        "message": f"[File] <{triage}>{unc_path}</{triage}>",
+        "eventProperties": {
+            triage: {
+                "FileResult": {
+                    "FileInfo": file_info,
+                    "TextResult": {
+                        "MatchContext": match_context or "",
+                        "MatchedStrings": [match] if match else [],
+                    },
+                    "MatchedRule": {
+                        "RuleName": rule_name,
+                        "Triage": triage,
+                    },
+                    "RwStatus": {
+                        "CanRead": True,
+                        "CanWrite": False,
+                        "CanModify": False,
+                    },
+                }
+            }
+        },
+    }
+
+
 class SnafflerJSONFormatter(logging.Formatter):
+    LEVEL_MAP: ClassVar[dict[str, str]] = {
+        "DEBUG": "Debug",
+        "INFO": "Info",
+        "WARNING": "Warn",
+        "ERROR": "Error",
+        "CRITICAL": "Fatal",
+    }
+
     def format(self, record: logging.LogRecord) -> str:
-        data = {
-            "timestamp": datetime.fromtimestamp(record.created).isoformat(),
-            "level": record.levelname,
-            "message": record.getMessage(),
-        }
+        timestamp = (
+            datetime.fromtimestamp(record.created, tz=UTC).strftime("%Y-%m-%dT%H:%M:%S.") + f"{int(record.msecs):03d}Z"
+        )
+        level = self.LEVEL_MAP.get(record.levelname, record.levelname)
 
-        for field in (
-            "file_path",
-            "triage",
-            "rule_name",
-            "match_context",
-            "size",
-            "mtime",
-            "ctime",
-            "atime",
-            "finding_id",
-        ):
-            if hasattr(record, field):
-                data[field] = getattr(record, field)
+        if getattr(record, "is_data", False):
+            return json.dumps(
+                _format_dotnet_file_result(
+                    timestamp=timestamp,
+                    level=level,
+                    file_path=getattr(record, "file_path", ""),
+                    triage=getattr(record, "triage", "Green"),
+                    rule_name=getattr(record, "rule_name", ""),
+                    match=getattr(record, "match", None),
+                    match_context=getattr(record, "match_context", None),
+                    size=getattr(record, "size", None),
+                    mtime=getattr(record, "mtime", None),
+                    ctime=getattr(record, "ctime", None),
+                    atime=getattr(record, "atime", None),
+                )
+            )
 
-        return json.dumps(data)
+        return json.dumps(
+            {
+                "time": timestamp,
+                "level": level,
+                "message": record.getMessage(),
+            }
+        )
 
 
 class SnafflerTSVFormatter(logging.Formatter):
@@ -247,9 +337,7 @@ def log_file_result(
         ctx_display = context[:200] + ("..." if len(context) > 200 else "")
         parts.append(f"Context: {ctx_display}")
 
-    is_json = any(isinstance(h.formatter, SnafflerJSONFormatter) for h in logger.handlers)
-
-    message = "file_match" if is_json else " ".join(parts)
+    message = " ".join(parts)
 
     extra: dict[str, Any] = {
         "file_path": file_path,
@@ -259,6 +347,8 @@ def log_file_result(
         "is_data": True,
     }
 
+    if match:
+        extra["match"] = match
     if context:
         extra["match_context"] = context
     if size is not None:
@@ -284,6 +374,8 @@ def log_file_result(
                     context=context,
                     size=size,
                     mtime=modified,
+                    ctime=created,
+                    atime=accessed,
                 )
             except Exception as e:
                 global _finding_store_warned

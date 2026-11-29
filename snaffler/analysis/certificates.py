@@ -12,6 +12,8 @@ from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.serialization import pkcs12
 
+from snaffler.utils.logger import DB_TIMESTAMP_FMT
+
 logger = logging.getLogger("snaffler")
 
 
@@ -221,9 +223,9 @@ class CertificateChecker:
         try:
             # Use UTC-aware version to avoid deprecation warning
             if hasattr(cert, "not_valid_after_utc"):
-                expiry = cert.not_valid_after_utc.strftime("%Y-%m-%d %H:%M:%S")
+                expiry = cert.not_valid_after_utc.strftime(DB_TIMESTAMP_FMT)
             else:
-                expiry = cert.not_valid_after.strftime("%Y-%m-%d %H:%M:%S")
+                expiry = cert.not_valid_after.strftime(DB_TIMESTAMP_FMT)
             info.append(f"Expiry:{expiry}")
         except Exception:
             pass

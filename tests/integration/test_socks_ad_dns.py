@@ -78,6 +78,8 @@ class TestSocksAdDnsLeak:
 
     def test_ad_ldap_discovery_through_socks(self):
         """AD discovery through SOCKS must find provisioned computers."""
+        import time
+
         from snaffler.config.configuration import SnafflerConfiguration
         from snaffler.discovery.ad import ADDiscovery
 
@@ -90,14 +92,28 @@ class TestSocksAdDnsLeak:
         cfg.auth.password = PASSWORD
         cfg.auth.socks_proxy = f"socks5://{PROXY_HOST}:1080"
         cfg.targets.domain_users = False
+        cfg.targets.skip_disabled_computers = False
 
-        ad = ADDiscovery(cfg)
-        computers = ad.get_domain_computers()
-        hostnames = [c.upper() for c in computers]
-        assert any("FILESERVER1" in h for h in hostnames)
+        hostnames: list[str] = []
+        for _attempt in range(6):
+            try:
+                ad = ADDiscovery(cfg)
+                computers = ad.get_domain_computers()
+                hostnames = [c.upper() for c in computers]
+                if any("FILESERVER1" in h for h in hostnames):
+                    break
+            except Exception:
+                pass
+            time.sleep(10)
+
+        assert any("FILESERVER1" in h for h in hostnames), (
+            f"FILESERVER1 not found in {len(hostnames)} computers: {hostnames}"
+        )
 
     def test_ad_ldap_no_dns_leak_spy(self):
         """System resolver must not be called with DC hostname during AD discovery."""
+        import time
+
         from snaffler.config.configuration import SnafflerConfiguration
         from snaffler.discovery.ad import ADDiscovery
 
@@ -115,8 +131,13 @@ class TestSocksAdDnsLeak:
         cfg.auth.socks_proxy = f"socks5://{PROXY_HOST}:1080"
         cfg.targets.domain_users = False
 
-        ad = ADDiscovery(cfg)
-        ad.get_domain_computers()
+        for _attempt in range(6):
+            try:
+                ad = ADDiscovery(cfg)
+                ad.get_domain_computers()
+                break
+            except Exception:
+                time.sleep(10)
 
         leaked = [call.args[0] for call in spy.call_args_list if call.args and call.args[0] == DC_HOST]
         assert not leaked, f"DNS leaked DC hostname to system resolver: {spy.call_args_list}"

@@ -84,7 +84,7 @@ def test_output_json_auto_format(tmp_path):
     # Every non-empty line should be valid JSON
     for line in content.strip().splitlines():
         parsed = json.loads(line)
-        assert "timestamp" in parsed
+        assert "time" in parsed
 
 
 def test_output_tsv_auto_format(tmp_path):

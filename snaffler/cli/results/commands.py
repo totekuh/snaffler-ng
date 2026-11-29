@@ -9,12 +9,9 @@ from typing import Optional
 import typer
 
 from snaffler.cli.results.import_export import (
-    _detect_format,
     _ensure_state_db,
     _export_db,
-    _export_json,
     _import_db,
-    _import_json,
 )
 from snaffler.cli.results.queries import (
     TRIAGE_COLORS,
@@ -209,41 +206,30 @@ def rules(
 
 @results_app.command("export")
 def export_results(
-    output: str = typer.Argument(..., help="Output file path (.db or .json)"),
+    output: str = typer.Argument(..., help="Output file path (.db)"),
     state_file: str = typer.Option("snaffler.db", "--state-file", "-s", help="State DB to export from"),
-    format: str = typer.Option(None, "--format", "-f", help="Output format (db/json). Auto-detected from extension."),
 ) -> None:
-    """Export scan results."""
+    """Export scan results as a gzip-compressed database."""
     if not Path(state_file).exists():
         typer.echo(f"Error: state database not found: {state_file}", err=True)
         raise typer.Exit(code=1)
 
-    fmt = _detect_format(output, format)
-
-    if fmt == "db":
-        _export_db(state_file, output)
-        typer.echo(f"Exported state DB to {output} (gzip compressed)")
-    else:
-        count = _export_json(state_file, output)
-        typer.echo(f"Exported {count} findings to {output} (gzip compressed)")
+    _export_db(state_file, output)
+    typer.echo(f"Exported state DB to {output} (gzip compressed)")
 
 
 @results_app.command("import")
 def import_results(
-    input_path: str = typer.Argument(..., help="State DB or JSON file to import from"),
+    input_path: str = typer.Argument(..., help="State DB file to import from"),
     state_file: str = typer.Option("snaffler.db", "--state-file", "-s", help="Target state DB to merge into"),
 ) -> None:
-    """Import and merge findings from another scan DB or JSON export."""
+    """Import and merge findings from another scan database."""
     if not Path(input_path).exists():
         typer.echo(f"Error: input file not found: {input_path}", err=True)
         raise typer.Exit(code=1)
 
     _ensure_state_db(state_file)
 
-    ext = Path(input_path).suffix.lower()
-    if ext == ".json":
-        imported = _import_json(input_path, state_file)
-    else:
-        imported = _import_db(input_path, state_file)
+    imported = _import_db(input_path, state_file)
 
     typer.echo(f"Imported {imported} new findings from {input_path}")

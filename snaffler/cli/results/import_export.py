@@ -1,31 +1,7 @@
 """Import/export helpers for scan result databases."""
 
-import json
 import sqlite3
 from pathlib import Path
-
-import typer
-
-
-def _detect_format(output_path: str, explicit_format: str | None) -> str:
-    """Auto-detect format from file extension, or use explicit format."""
-    if explicit_format:
-        fmt = explicit_format.lower()
-        if fmt not in ("db", "json"):
-            typer.echo(f"Error: unsupported format '{explicit_format}'. Use 'db' or 'json'.", err=True)
-            raise typer.Exit(code=1)
-        return fmt
-    ext = Path(output_path).suffix.lower()
-    if ext == ".db":
-        return "db"
-    if ext == ".json":
-        return "json"
-    typer.echo(
-        f"Error: cannot detect format from extension '{ext}'. "
-        "Use --format db or --format json, or use a .db/.json extension.",
-        err=True,
-    )
-    raise typer.Exit(code=1)
 
 
 def _export_db(state_file: str, output: str) -> None:
@@ -69,57 +45,6 @@ def _export_db(state_file: str, output: str) -> None:
             pass
 
 
-def _export_json(state_file: str, output: str) -> int:
-    """Export findings as gzip-compressed JSON. Returns finding count."""
-    import gzip
-
-    conn = sqlite3.connect(state_file)
-    try:
-        stats = {
-            "computers": conn.execute("SELECT COUNT(*) FROM target_computer").fetchone()[0],
-            "shares": conn.execute("SELECT COUNT(*) FROM target_share").fetchone()[0],
-            "files_scanned": conn.execute("SELECT COUNT(*) FROM target_file WHERE checked = 1").fetchone()[0],
-            "findings": conn.execute("SELECT COUNT(*) FROM finding").fetchone()[0],
-        }
-
-        cursor = conn.execute(
-            "SELECT finding_id, file_path, triage, rule_name, match_text, "
-            "context, size, mtime, found_at FROM finding ORDER BY triage, file_path"
-        )
-
-        with gzip.open(output, "wt", encoding="utf-8") as f:
-            f.write("{\n")
-            f.write(f'  "stats": {json.dumps(stats)},\n')
-            f.write('  "findings": [\n')
-            first = True
-            while True:
-                batch = cursor.fetchmany(1000)
-                if not batch:
-                    break
-                for row in batch:
-                    finding = {
-                        "id": row[0],
-                        "file_path": row[1],
-                        "triage": row[2],
-                        "rule_name": row[3],
-                        "match": row[4],
-                        "context": row[5],
-                        "size": row[6],
-                        "mtime": row[7],
-                        "found_at": row[8],
-                    }
-                    if not first:
-                        f.write(",\n")
-                    f.write(f"    {json.dumps(finding)}")
-                    first = False
-            f.write("\n  ]\n")
-            f.write("}\n")
-    finally:
-        conn.close()
-
-    return int(stats["findings"])
-
-
 def _is_gzip(path: str) -> bool:
     """Check if a file starts with the gzip magic bytes."""
     try:
@@ -160,7 +85,13 @@ def _import_db(input_path: str, state_file: str) -> int:
         try:
             conn.execute("ATTACH DATABASE ? AS import_db", (actual_path,))
 
-            imported = conn.execute("INSERT OR IGNORE INTO finding SELECT * FROM import_db.finding").rowcount
+            src_cols = {row[1] for row in conn.execute("PRAGMA import_db.table_info(finding)").fetchall()}
+            tgt_cols = {row[1] for row in conn.execute("PRAGMA table_info(finding)").fetchall()}
+            shared = sorted(src_cols & tgt_cols)
+            col_list = ", ".join(shared)
+            imported = conn.execute(
+                f"INSERT OR IGNORE INTO finding ({col_list}) SELECT {col_list} FROM import_db.finding"
+            ).rowcount
 
             conn.execute(
                 "INSERT OR IGNORE INTO target_computer (name, ip, done) "
@@ -179,46 +110,6 @@ def _import_db(input_path: str, state_file: str) -> int:
     finally:
         if cleanup:
             Path(actual_path).unlink(missing_ok=True)
-
-    return imported
-
-
-def _import_json(input_path: str, state_file: str) -> int:
-    """Import findings from a JSON export file (plain or gzip-compressed)."""
-    import gzip
-
-    if _is_gzip(input_path):
-        with gzip.open(input_path, "rt", encoding="utf-8") as f:
-            data = json.load(f)
-    else:
-        with open(input_path) as f:
-            data = json.load(f)
-
-    conn = sqlite3.connect(state_file)
-    try:
-        imported = 0
-        for finding in data.get("findings", []):
-            cursor = conn.execute(
-                "INSERT OR IGNORE INTO finding "
-                "(finding_id, file_path, triage, rule_name, match_text, "
-                "context, size, mtime, found_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    finding["id"],
-                    finding["file_path"],
-                    finding["triage"],
-                    finding["rule_name"],
-                    finding.get("match"),
-                    finding.get("context"),
-                    finding.get("size"),
-                    finding.get("mtime"),
-                    finding.get("found_at"),
-                ),
-            )
-            imported += cursor.rowcount
-        conn.commit()
-    finally:
-        conn.close()
 
     return imported
 

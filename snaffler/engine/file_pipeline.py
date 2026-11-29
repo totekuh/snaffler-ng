@@ -25,7 +25,7 @@ from snaffler.engine.batch_writer import (
 )
 from snaffler.resume.scan_state import ScanState
 from snaffler.utils.fatal import check_fatal_os_error
-from snaffler.utils.logger import log_file_result
+from snaffler.utils.logger import DB_TIMESTAMP_FMT, log_file_result
 from snaffler.utils.progress import ProgressState
 
 logger = logging.getLogger("snaffler")
@@ -556,9 +556,9 @@ class FilePipeline:
                         result.match,
                         result.context,
                         result.size,
-                        result.modified.strftime("%Y-%m-%d %H:%M:%S") if result.modified else None,
-                        created=result.created.strftime("%Y-%m-%d %H:%M:%S") if result.created else None,
-                        accessed=result.accessed.strftime("%Y-%m-%d %H:%M:%S") if result.accessed else None,
+                        result.modified.strftime(DB_TIMESTAMP_FMT) if result.modified else None,
+                        created=result.created.strftime(DB_TIMESTAMP_FMT) if result.created else None,
+                        accessed=result.accessed.strftime(DB_TIMESTAMP_FMT) if result.accessed else None,
                     )
                     if (
                         self.cfg.scanning.snaffle
