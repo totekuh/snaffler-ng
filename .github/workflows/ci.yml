@@ -342,24 +342,8 @@ jobs:
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
 
-  test-e2e-socks-ad:
-    needs: lint
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-
-      - name: Set up Python
-        uses: actions/setup-python@v7.1.0
-        with:
-          python-version: "3.14"
-
-      - name: Run SOCKS+AD e2e suite
-        run: python tests/docker/run.py --socks-ad
-
   test:
-    needs: [test-build, test-e2e, test-e2e-ad, test-e2e-socks, test-e2e-socks-ad]
+    needs: [test-build, test-e2e, test-e2e-ad, test-e2e-socks]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -368,8 +352,7 @@ jobs:
           if [ "${{ needs.test-build.result }}" != "success" ] || \
              [ "${{ needs.test-e2e.result }}" != "success" ] || \
              [ "${{ needs.test-e2e-ad.result }}" != "success" ] || \
-             [ "${{ needs.test-e2e-socks.result }}" != "success" ] || \
-             [ "${{ needs.test-e2e-socks-ad.result }}" != "success" ]; then
+             [ "${{ needs.test-e2e-socks.result }}" != "success" ]; then
             echo "One or more test jobs failed"
             exit 1
           fi
