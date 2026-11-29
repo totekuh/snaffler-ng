@@ -1,6 +1,7 @@
 """Tests for ThreadLocalConnectionCache — LRU eviction, FD lifecycle, thread isolation."""
 
 import socket
+import sys
 import threading
 from unittest.mock import patch
 
@@ -281,6 +282,7 @@ def test_close_all_clears_tracking():
 
 # --------------- default_max_size helper ---------------
 
+@pytest.mark.skipif(sys.platform == "win32", reason="resource module is Unix-only")
 def test_default_max_size_basic():
     with patch("snaffler.utils.connection_cache.resource") as mock_res:
         mock_res.getrlimit.return_value = (1024, 65536)
@@ -290,6 +292,7 @@ def test_default_max_size_basic():
         assert result == 5
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="resource module is Unix-only")
 def test_default_max_size_high_ulimit():
     with patch("snaffler.utils.connection_cache.resource") as mock_res:
         mock_res.getrlimit.return_value = (65536, 65536)
@@ -299,9 +302,16 @@ def test_default_max_size_high_ulimit():
         assert result == 363
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="resource module is Unix-only")
 def test_default_max_size_floor():
     with patch("snaffler.utils.connection_cache.resource") as mock_res:
         mock_res.getrlimit.return_value = (64, 64)
         mock_res.RLIMIT_NOFILE = 7
         result = default_max_size(60, num_caches=3)
         assert result == 2
+
+
+def test_default_max_size_returns_zero_on_windows():
+    with patch("snaffler.utils.connection_cache.sys") as mock_sys:
+        mock_sys.platform = "win32"
+        assert default_max_size(60) == 0

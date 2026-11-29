@@ -4,10 +4,13 @@ Replaces the duplicated connection caching pattern across SMBFileAccessor,
 SMBTreeWalker, ShareFinder, FTPFileAccessor, and FTPTreeWalker.
 """
 
-import resource
+import sys
 import threading
 from collections import OrderedDict
 from typing import Any, Callable
+
+if sys.platform != "win32":
+    import resource
 
 
 def default_max_size(total_threads: int, num_caches: int = 3) -> int:
@@ -15,6 +18,8 @@ def default_max_size(total_threads: int, num_caches: int = 3) -> int:
     try:
         threads = int(total_threads)
     except (TypeError, ValueError):
+        return 0
+    if sys.platform == "win32":
         return 0
     soft, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
     overhead = 64
