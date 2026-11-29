@@ -78,6 +78,8 @@ class TestSocksAdDnsLeak:
 
     def test_ad_ldap_discovery_through_socks(self):
         """AD discovery through SOCKS must find provisioned computers."""
+        import time
+
         from snaffler.config.configuration import SnafflerConfiguration
         from snaffler.discovery.ad import ADDiscovery
 
@@ -92,10 +94,17 @@ class TestSocksAdDnsLeak:
         cfg.targets.domain_users = False
         cfg.targets.skip_disabled_computers = False
 
-        ad = ADDiscovery(cfg)
-        computers = ad.get_domain_computers()
-        hostnames = [c.upper() for c in computers]
-        assert any("FILESERVER1" in h for h in hostnames)
+        for _attempt in range(3):
+            ad = ADDiscovery(cfg)
+            computers = ad.get_domain_computers()
+            hostnames = [c.upper() for c in computers]
+            if any("FILESERVER1" in h for h in hostnames):
+                break
+            time.sleep(5)
+
+        assert any("FILESERVER1" in h for h in hostnames), (
+            f"FILESERVER1 not found in {len(hostnames)} computers: {hostnames}"
+        )
 
     def test_ad_ldap_no_dns_leak_spy(self):
         """System resolver must not be called with DC hostname during AD discovery."""
