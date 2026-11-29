@@ -90,6 +90,7 @@ class TestSocksAdDnsLeak:
         cfg.auth.password = PASSWORD
         cfg.auth.socks_proxy = f"socks5://{PROXY_HOST}:1080"
         cfg.targets.domain_users = False
+        cfg.targets.skip_disabled_computers = False
 
         ad = ADDiscovery(cfg)
         computers = ad.get_domain_computers()
