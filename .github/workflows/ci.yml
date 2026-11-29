@@ -123,7 +123,6 @@ jobs:
 
   build-binary:
     needs: test-build
-    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
 
     steps:
@@ -176,7 +175,6 @@ jobs:
 
   build-binary-arm64:
     needs: test-build
-    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04-arm
 
     steps:
@@ -229,7 +227,6 @@ jobs:
 
   build-binary-windows:
     needs: test-build
-    if: github.ref == 'refs/heads/master'
     runs-on: windows-latest
 
     steps:
@@ -282,7 +279,6 @@ jobs:
 
   build-deb:
     needs: test-build
-    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     container: kalilinux/kali-rolling@sha256:8913de4b58eeeff681a1e62653c0f4369520f65fb419932cca0acac162f3509e
 
@@ -346,8 +342,40 @@ jobs:
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
 
+  test-e2e-socks-ad:
+    needs: lint
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Run SOCKS+AD e2e suite
+        run: python tests/docker/run.py --socks-ad
+
+  test:
+    needs: [test-build, test-e2e, test-e2e-ad, test-e2e-socks, test-e2e-socks-ad]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check test results
+        run: |
+          if [ "${{ needs.test-build.result }}" != "success" ] || \
+             [ "${{ needs.test-e2e.result }}" != "success" ] || \
+             [ "${{ needs.test-e2e-ad.result }}" != "success" ] || \
+             [ "${{ needs.test-e2e-socks.result }}" != "success" ] || \
+             [ "${{ needs.test-e2e-socks-ad.result }}" != "success" ]; then
+            echo "One or more test jobs failed"
+            exit 1
+          fi
+
   release:
-    needs: [version-check, test-build, test-e2e, test-e2e-ad, test-e2e-socks, build-binary, build-binary-arm64, build-binary-windows, build-deb]
+    needs: [version-check, test, build-binary, build-binary-arm64, build-binary-windows, build-deb]
     if: github.ref == 'refs/heads/master' && needs.version-check.outputs.release == 'true'
     runs-on: ubuntu-latest
     permissions:
