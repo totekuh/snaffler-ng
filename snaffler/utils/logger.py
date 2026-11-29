@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable, ClassVar
 
 NO_COLOR = False
+DB_TIMESTAMP_FMT = "%Y-%m-%d %H:%M:%S"
 
 _finding_store: Callable[..., Any] | None = None
 _finding_store_warned = False
@@ -54,7 +55,7 @@ class SnafflerFormatter(logging.Formatter):
         self.logger = logger
 
     def format(self, record: logging.LogRecord) -> str:
-        timestamp = datetime.fromtimestamp(record.created).strftime("%Y-%m-%d %H:%M:%S")
+        timestamp = datetime.fromtimestamp(record.created).strftime(DB_TIMESTAMP_FMT)
         level = record.levelname
         message = record.getMessage()
 
@@ -67,7 +68,7 @@ class SnafflerFormatter(logging.Formatter):
 
 
 def _to_iso_timestamp(ts: str) -> str:
-    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
+    for fmt in (DB_TIMESTAMP_FMT, "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%d"):
         try:
             dt = datetime.strptime(ts, fmt)
             return dt.strftime("%Y-%m-%dT%H:%M:%S.000Z")

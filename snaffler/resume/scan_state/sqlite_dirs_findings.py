@@ -66,8 +66,10 @@ class DirsFindingsMixin:
     ) -> None:
         from datetime import datetime
 
+        from snaffler.utils.logger import DB_TIMESTAMP_FMT
+
         if found_at is None:
-            found_at = datetime.now().isoformat()
+            found_at = datetime.now().strftime(DB_TIMESTAMP_FMT)
         with self.lock:
             self.conn.execute(
                 "INSERT OR REPLACE INTO finding "
