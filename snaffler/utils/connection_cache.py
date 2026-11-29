@@ -61,9 +61,7 @@ class ThreadLocalConnectionCache:
 
     def get(self, key: Any) -> Any:
         """Return a cached connection for *key*, creating one if needed."""
-        cache: OrderedDict[Any, Any] | None = getattr(
-            self._thread_local, self._cache_attr, None
-        )
+        cache: OrderedDict[Any, Any] | None = getattr(self._thread_local, self._cache_attr, None)
         if cache is None:
             cache = OrderedDict()
             setattr(self._thread_local, self._cache_attr, cache)
@@ -95,9 +93,7 @@ class ThreadLocalConnectionCache:
 
     def invalidate(self, key: Any) -> None:
         """Disconnect and remove a cached connection for *key*."""
-        cache: OrderedDict[Any, Any] | None = getattr(
-            self._thread_local, self._cache_attr, None
-        )
+        cache: OrderedDict[Any, Any] | None = getattr(self._thread_local, self._cache_attr, None)
         if cache is None:
             return
         conn = cache.pop(key, None)
