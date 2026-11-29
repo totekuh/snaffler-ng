@@ -185,9 +185,22 @@ class TestCreatedAccessedOutput:
         lines = [l for l in out.read_text().splitlines() if l.strip()]
         record = json.loads(lines[-1])
 
-        assert record["mtime"] == "2024-01-03 00:00:00"
-        assert record["ctime"] == "2024-01-01 00:00:00"
-        assert record["atime"] == "2024-01-02 00:00:00"
+        triage = record["eventProperties"]["Red"]["FileResult"]
+        fi = triage["FileInfo"]
+        assert fi["LastWriteTime"] == "2024-01-03T00:00:00.000Z"
+        assert fi["CreationTime"] == "2024-01-01T00:00:00.000Z"
+        assert fi["LastAccessTime"] == "2024-01-02T00:00:00.000Z"
+
+    def test_json_emits_match_in_matched_strings(self, tmp_path):
+        out = tmp_path / "out_match.json"
+        self._emit(str(out), "json")
+
+        lines = [l for l in out.read_text().splitlines() if l.strip()]
+        record = json.loads(lines[-1])
+
+        triage = record["eventProperties"]["Red"]["FileResult"]
+        assert triage["TextResult"]["MatchedStrings"] == ["password"]
+        assert triage["TextResult"]["MatchContext"] == "password=hunter2"
 
     def test_json_omits_created_accessed_when_absent(self, tmp_path):
         out = tmp_path / "out2.json"
@@ -214,8 +227,22 @@ class TestCreatedAccessedOutput:
 
         lines = [l for l in out.read_text().splitlines() if l.strip()]
         record = json.loads(lines[-1])
-        assert "ctime" not in record
-        assert "atime" not in record
+        fi = record["eventProperties"]["Red"]["FileResult"]["FileInfo"]
+        assert "CreationTime" not in fi
+        assert "LastAccessTime" not in fi
+
+    def test_json_dotnet_envelope(self, tmp_path):
+        out = tmp_path / "out_env.json"
+        self._emit(str(out), "json")
+
+        lines = [l for l in out.read_text().splitlines() if l.strip()]
+        record = json.loads(lines[-1])
+
+        assert "time" in record
+        assert record["level"] == "Warn"
+        assert record["message"].startswith("[File] <Red>")
+        assert "eventProperties" in record
+        assert "Red" in record["eventProperties"]
 
     def test_tsv_header_and_row_include_ctime_atime(self, tmp_path):
         out = tmp_path / "out.tsv"

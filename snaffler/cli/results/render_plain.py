@@ -6,7 +6,7 @@ from typing import Any
 import typer
 
 from snaffler.cli.results.queries import TRIAGE_COLORS
-from snaffler.utils.logger import Colors, format_size
+from snaffler.utils.logger import Colors, _format_dotnet_file_result, format_size
 
 
 def _render_plain(
@@ -82,5 +82,20 @@ def _render_plain(
 def _render_json(
     stats: dict[str, dict[str, int]], findings: list[dict[str, Any]], unreadable_shares: list[str]
 ) -> None:
-    output = {"stats": stats, "findings": findings, "unreadable_shares": unreadable_shares}
+    dotnet_findings = []
+    for f in findings:
+        found_at = f.get("found_at", "")
+        dotnet_findings.append(_format_dotnet_file_result(
+            timestamp=found_at,
+            file_path=f["file_path"],
+            triage=f["triage"],
+            rule_name=f["rule_name"],
+            match=f.get("match_text"),
+            match_context=f.get("context"),
+            size=f.get("size"),
+            mtime=f.get("mtime"),
+            ctime=f.get("ctime"),
+            atime=f.get("atime"),
+        ))
+    output = {"stats": stats, "findings": dotnet_findings, "unreadable_shares": unreadable_shares}
     typer.echo(json.dumps(output, indent=2, default=str))

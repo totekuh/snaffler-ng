@@ -77,6 +77,8 @@ class StateStoreProtocol(Protocol):
         context: str | None = None,
         size: int | None = None,
         mtime: str | None = None,
+        ctime: str | None = None,
+        atime: str | None = None,
         found_at: str | None = None,
     ) -> None: ...
     def load_findings(self) -> list[dict[str, Any]]: ...

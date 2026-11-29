@@ -71,9 +71,17 @@ class StoreBase:
                 "context    TEXT, "
                 "size       INTEGER, "
                 "mtime      TEXT, "
+                "ctime      TEXT, "
+                "atime      TEXT, "
                 "found_at   TEXT NOT NULL"
                 ")"
             )
+
+            for col in ("ctime", "atime"):
+                try:
+                    self.conn.execute(f"ALTER TABLE finding ADD COLUMN {col} TEXT")
+                except Exception:
+                    pass
 
             self.conn.execute("CREATE INDEX IF NOT EXISTS idx_finding_triage ON finding(triage)")
             self.conn.execute("CREATE INDEX IF NOT EXISTS idx_target_dir_share ON target_dir(share)")

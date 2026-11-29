@@ -100,9 +100,13 @@ def _query_findings(conn: sqlite3.Connection, min_interest: int) -> list[dict[st
         return []
 
     placeholders = ",".join("?" for _ in allowed)
+
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(finding)").fetchall()}
+    extra_cols = ", ctime, atime" if "ctime" in cols else ""
+
     rows = conn.execute(
         f"SELECT finding_id, file_path, triage, rule_name, "
-        f"match_text, context, size, mtime, found_at "
+        f"match_text, context, size, mtime{extra_cols}, found_at "
         f"FROM finding WHERE triage IN ({placeholders}) "
         f"ORDER BY found_at",
         allowed,
